@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>AI Evaluation MCP | Аналітична панель</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="brand-mark">AE</span><span>AI Evaluation<br><small>MCP</small></span></a>
+    <nav aria-label="Розділи">
+      <a href="#overview" class="nav-link active"><span class="nav-symbol">▦</span> Оцінювання</a>
+      <a href="#compare" class="nav-link"><span class="nav-symbol">⇄</span> Порівняння</a>
+      <a href="#agent" class="nav-link"><span class="nav-symbol">✳</span> AI-агент</a>
+      <a href="#history" class="nav-link"><span class="nav-symbol">≡</span> Журнал</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="indicator" aria-hidden="true"></span><span id="mcp-state">Підключення MCP…</span>
+      <small>Локальний робочий простір</small>
+    </div>
+  </aside>
+  <main>
+    <header class="page-header">
+      <div><p class="page-kicker">AI EVALUATION / MCP</p><h1>Оцінювання технологій ШІ</h1><p class="subtle">Порівняльний аналіз конфігурацій освітніх інформаційних систем</p></div>
+      <button id="refresh" class="button secondary" type="button">↻ Оновити дані</button>
+    </header>
+    <div class="notice" role="note"><span class="notice-icon">i</span><span><strong>Синтетичний набір даних.</strong> 100 умовних навчальних завдань на конфігурацію. Індекс демонстраційний, а не валідований науковий результат.</span></div>
+    <div id="global-error" class="error" role="alert" hidden></div>
+    <section id="overview" aria-labelledby="overview-title">
+      <div class="section-title"><h2 id="overview-title">Огляд показників</h2><span class="small muted">Дані з реального MCP-сервера</span></div>
+      <div id="kpis" class="kpi-grid" aria-live="polite">
+        <article class="kpi"><p>Конфігурації</p><strong>—</strong><small>Очікування MCP</small></article>
+        <article class="kpi"><p>Найвищий індекс</p><strong>—</strong><small>Очікування MCP</small></article>
+        <article class="kpi"><p>Найвища точність</p><strong>—</strong><small>Очікування MCP</small></article>
+        <article class="kpi"><p>Найкоротший час</p><strong>—</strong><small>Очікування MCP</small></article>
+      </div>
+      <div class="overview-grid">
+        <article class="card chart-card">
+          <div class="card-header"><div><h3>Порівняння конфігурацій</h3><p class="muted small" id="metric-hint">Індекс ефективності (0–100)</p></div><label class="visually-hidden" for="metric">Показник</label><select id="metric"><option value="index">Індекс</option><option value="accuracy">Точність</option><option value="success">Успішність</option><option value="latency">Час відповіді</option></select></div>
+          <div class="chart" id="chart" aria-live="polite"><p class="muted">Завантаження показників…</p></div>
+          <div class="chart-footer"><span><i class="swatch"></i> Конфігурації</span><span><i class="swatch best"></i> Найкраще значення</span></div>
+          <div class="table-wrap">
+            <table id="metrics-table"><thead><tr><th scope="col">Конфігурація</th><th scope="col">Точність</th><th scope="col">Успішність</th><th scope="col">Час, с</th><th scope="col">Індекс</th></tr></thead><tbody><tr><td colspan="5">Завантаження…</td></tr></tbody></table>
+          </div>
+        </article>
+        <article class="card weight-card">
+          <div class="card-header"><div><h3>Ваги показників</h3><p class="muted small">Локальний сценарій чутливості</p></div></div>
+          <div class="weight-fields">
+            <label for="w-accuracy">Точність <span class="input-unit"><input id="w-accuracy" type="number" min="0" max="100" step="1" value="40"> %</span></label>
+            <label for="w-success">Успішність <span class="input-unit"><input id="w-success" type="number" min="0" max="100" step="1" value="40"> %</span></label>
+            <label for="w-speed">Швидкодія <span class="input-unit"><input id="w-speed" type="number" min="0" max="100" step="1" value="20"> %</span></label>
+          </div>
+          <div class="weight-total"><span>Сума ваг</span><strong id="weight-total">100%</strong></div>
+          <div class="button-row"><button id="preview" class="button primary" type="button" disabled>Перерахувати</button><button id="reset-weights" class="button ghost" type="button" disabled>Скинути</button></div>
+          <p id="weight-error" class="error compact" hidden role="alert"></p>
+          <div class="preview-results" id="preview-results" aria-live="polite"><p class="muted small">Змініть ваги та розрахуйте сценарій.</p></div>
+          <p class="footnote">Сценарій використовує нормовані показники MCP. Дані та ваги сервера залишаються незмінними.</p>
+        </article>
+      </div>
+    </section>
+    <section id="compare" aria-labelledby="compare-title">
+      <div class="section-title"><h2 id="compare-title">Порівняння двох конфігурацій</h2><span class="small muted">Прямий MCP-виклик · без Groq</span></div>
+      <article class="card">
+        <form id="compare-form" class="compare-controls">
+          <div><label for="candidate">Кандидат</label><select id="candidate"><option value="BASELINE">Базова система</option><option value="LLM">LLM</option><option value="RAG" selected>RAG</option><option value="KG_LLM">Knowledge Graph + LLM</option></select></div>
+          <button id="swap" class="button ghost swap" type="button" aria-label="Поміняти конфігурації місцями">⇄</button>
+          <div><label for="reference">Еталон</label><select id="reference"><option value="BASELINE" selected>Базова система</option><option value="LLM">LLM</option><option value="RAG">RAG</option><option value="KG_LLM">Knowledge Graph + LLM</option></select></div>
+          <button id="compare-submit" class="button primary" type="submit">Порівняти →</button>
+        </form>
+        <p id="compare-error" class="error" role="alert" hidden></p>
+        <div id="comparison" aria-live="polite" class="comparison"><p class="muted">Оберіть різні конфігурації та виконайте аналіз.</p></div>
+      </article>
+    </section>
+    <section id="agent" aria-labelledby="agent-title">
+      <div class="section-title"><h2 id="agent-title">AI-агент Groq</h2><span id="groq-status" class="small muted">Перевірка налаштувань…</span></div>
+      <div class="agent-grid">
+        <article class="card chat-card">
+          <div class="card-header"><div><h3>Запит природною мовою</h3><p class="small muted">Агент обирає один інструмент MCP для кожного нового запиту.</p></div></div>
+          <div class="suggestions" aria-label="Приклади запитів">
+            <button type="button" class="chip" data-prompt="Порівняй RAG із BASELINE.">Порівняй RAG і базову систему</button>
+            <button type="button" class="chip" data-prompt="Розрахуй індекс ефективності KG_LLM.">Оціни KG + LLM</button>
+            <button type="button" class="chip" data-prompt="Покажи показники конфігурації LLM.">Показники LLM</button>
+          </div>
+          <form id="chat-form">
+            <label for="prompt">Запит</label><textarea id="prompt" maxlength="1500" rows="3" placeholder="Наприклад, порівняй RAG із BASELINE."></textarea>
+            <label class="consent"><input id="consent" type="checkbox"> Підтверджую передавання лише синтетичного запиту та результату до Groq.</label>
+            <button id="chat-submit" class="button primary" type="submit">Надіслати запит →</button>
+          </form>
+          <p id="chat-error" class="error" role="alert" hidden></p>
+          <div id="chat-output" aria-live="polite" class="chat-output"><p class="muted">Відповідь агента з’явиться після реального виклику MCP.</p></div>
+        </article>
+        <article class="card trace-card">
+          <div class="card-header"><div><h3>Трасування MCP</h3><p class="muted small" id="trace-context">Останній виконаний запит</p></div><span class="trace-dot"></span></div>
+          <ol class="trace-list" id="trace" aria-live="polite"><li><p class="muted">Очікування MCP-виклику…</p></li></ol>
+          <details id="raw-details" hidden><summary>Структурований результат JSON</summary><pre id="raw-result"></pre></details>
+        </article>
+      </div>
+    </section>
+    <section id="history" aria-labelledby="history-title">
+      <div class="section-title"><h2 id="history-title">Журнал запитів</h2><span class="small muted">Зберігається лише в цьому браузері</span></div>
+      <article class="card history-card">
+        <div class="card-header"><p id="history-count" class="muted small">0 записів</p><div class="button-row"><button id="export" type="button" class="button secondary" disabled>Експорт JSON</button><button id="clear" type="button" class="button ghost" disabled>Очистити</button></div></div>
+        <p class="small muted" id="storage-message" hidden>Локальне збереження недоступне; записи зберігаються до перезавантаження.</p>
+        <div class="table-wrap"><table id="history-table"><thead><tr><th scope="col">Час</th><th scope="col">Режим</th><th scope="col">Запит / сценарій</th><th scope="col">Інструмент</th><th scope="col">Результат</th></tr></thead><tbody><tr><td colspan="5">Журнал порожній.</td></tr></tbody></table></div>
+      </article>
+    </section>
+    <footer>AI Evaluation MCP v2.0 · Демонстраційний дослідницький прототип</footer>
+  </main>
+</body>
+</html>

@@ -30,11 +30,11 @@ class AgentError(RuntimeError):
 def show(event, data):
     print(f"\n[{event}]\n" + json.dumps(data, ensure_ascii=False, indent=2), flush=True)
 
-async def discover(session):
+async def discover(session, emit=show):
     catalogue = (await session.list_tools()).tools
     if len(catalogue) != 3 or {t.name for t in catalogue} != ALLOWED:
         raise AgentError("Неочікуваний каталог інструментів MCP.")
-    show("MCP tools/list", [t.name for t in catalogue])
+    emit("MCP tools/list", [t.name for t in catalogue])
     return {t.name: t for t in catalogue}
 
 def definitions(catalogue):
@@ -67,13 +67,13 @@ def selected(message, catalogue):
         raise AgentError("Аргументи не відповідають схемі MCP.")
     return call["id"], name, args
 
-async def invoke(session, name, args):
-    show("MCP tools/call", {"name": name, "arguments": args})
+async def invoke(session, name, args, emit=show):
+    emit("MCP tools/call", {"name": name, "arguments": args})
     response = await session.call_tool(name, args)
     if response.isError or not isinstance(response.structuredContent, dict):
         raise AgentError("MCP відхилив запит або не повернув структурованих даних.")
     result = response.structuredContent
-    show("MCP structured result — СИНТЕТИЧНІ ДАНІ", result)
+    emit("MCP structured result — СИНТЕТИЧНІ ДАНІ", result)
     return result
 
 async def direct_demo():
@@ -93,20 +93,20 @@ class FixtureProvider:
         return {"role": "assistant",
                 "content": "Контрольна імітація пояснення. Дивіться фактичний результат MCP."}
 
-async def run_agent(question, provider, mode):
+async def agent_report(question, provider, mode, emit=show):
     """Два кроки: model tool selection → реальний MCP → optional model explanation."""
     load_dataset()  # Validate local synthetic dataset before any provider request.
     if not question.strip() or len(question) > 1500:
         raise AgentError("Введіть непорожній короткий синтетичний запит (до 1500 символів).")
     async with asyncio.timeout(120), connect() as session:
-        catalogue = await discover(session)
+        catalogue = await discover(session, emit)
         messages = [{"role": "system", "content": SYSTEM},
                     {"role": "user", "content": question}]
         message = await provider.complete(messages, definitions(catalogue))
         ident, name, args = selected(message, catalogue)
-        show("FIXTURE selected tool" if mode == "fixture" else "Groq selected tool",
+        emit("FIXTURE selected tool" if mode == "fixture" else "Groq selected tool",
              {"name": name, "arguments": args})
-        result = await invoke(session, name, args)
+        result = await invoke(session, name, args, emit)
         messages.extend([
             {"role": "assistant", "content": message.get("content") if isinstance(message.get("content"), str) else None,
              "tool_calls": [{"id": ident, "type": "function", "function": {
@@ -114,17 +114,30 @@ async def run_agent(question, provider, mode):
             {"role": "tool", "tool_call_id": ident, "name": name,
              "content": json.dumps(result, ensure_ascii=False)}
         ])
+        answer = None
+        explanation_error = None
         try:
             final = await provider.complete(messages)
             answer = final.get("content")
             if final.get("tool_calls") or not isinstance(answer, str) or not answer.strip():
                 raise ProviderError("Не отримано текстового пояснення.")
-            print("\n[FIXTURE — не LLM]" if mode == "fixture" else
-                  "\n[Пояснення Groq — звірте числа з результатом MCP]")
-            print(answer)
         except ProviderError as exc:
-            print(f"\nПояснення недоступне: {exc} Фактичний результат MCP збережено вище.")
-        return result
+            answer = None
+            explanation_error = str(exc)
+        return {"result": result, "answer": answer, "explanation_error": explanation_error}
+
+
+async def run_agent(question, provider, mode):
+    """Збережений CLI-інтерфейс; вебзастосунок використовує agent_report."""
+    report = await agent_report(question, provider, mode)
+    if report["answer"] is not None:
+        print("\n[FIXTURE — не LLM]" if mode == "fixture" else
+              "\n[Пояснення Groq — звірте числа з результатом MCP]")
+        print(report["answer"])
+    else:
+        print(f"\nПояснення недоступне: {report['explanation_error']} Фактичний результат MCP збережено вище.")
+    return report["result"]
+
 
 def main():
     if hasattr(sys.stdout, "reconfigure"):
