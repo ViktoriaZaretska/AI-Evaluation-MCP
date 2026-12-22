@@ -1,0 +1,16 @@
+{
+  "dataset_id": "education-ai-demo-v1",
+  "synthetic": true,
+  "sample_size": 100,
+  "scope": "Одна умовна сукупність із 100 навчальних завдань; точність та успішність є окремими умовними показниками.",
+  "scoring": {
+    "weights": {"accuracy": 0.4, "success": 0.4, "speed": 0.2},
+    "latency_limit_seconds": 10.0
+  },
+  "configurations": [
+    {"id": "BASELINE", "label": "Базова система", "correct": 65, "successful": 70, "mean_latency_seconds": 5.2},
+    {"id": "LLM", "label": "LLM", "correct": 78, "successful": 80, "mean_latency_seconds": 3.8},
+    {"id": "RAG", "label": "RAG", "correct": 92, "successful": 93, "mean_latency_seconds": 2.8},
+    {"id": "KG_LLM", "label": "Knowledge Graph + LLM", "correct": 95, "successful": 96, "mean_latency_seconds": 3.1}
+  ]
+}

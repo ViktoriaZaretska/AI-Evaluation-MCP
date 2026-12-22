@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {"tool": "get_configuration_metrics", "args": {"configuration": "RAG"},
+     "expected": {"id": "RAG", "accuracy_percent": 92.0, "success_percent": 93.0, "sample_size": 100},
+     "invalid": {"configuration": "UNKNOWN"}},
+    {"tool": "calculate_efficiency", "args": {"configuration": "BASELINE"},
+     "expected": {"efficiency_index": 63.6, "speed_normalized": 0.48},
+     "invalid": {"configuration": "UNKNOWN"}},
+    {"tool": "compare_configurations", "args": {"candidate": "RAG", "reference": "BASELINE"},
+     "expected": {"accuracy_delta_pp": 27.0, "success_delta_pp": 23.0, "latency_delta_seconds": -2.4, "latency_reduction_percent": 46.153846, "efficiency_delta": 24.8},
+     "invalid": {"candidate": "RAG", "reference": "RAG"}}
+  ]
+}
