@@ -25,7 +25,13 @@
   <main>
     <header class="page-header">
       <div><p class="page-kicker">AI EVALUATION / MCP</p><h1>Оцінювання технологій ШІ</h1><p class="subtle">Порівняльний аналіз конфігурацій освітніх інформаційних систем</p></div>
-      <button id="refresh" class="button secondary" type="button">↻ Оновити дані</button>
+      <div class="header-actions">
+        <div class="language-switch" role="group" aria-label="Мова інтерфейсу">
+          <button id="lang-uk" type="button" aria-pressed="true" lang="uk">UA</button>
+          <button id="lang-en" type="button" aria-pressed="false" lang="en">EN</button>
+        </div>
+        <button id="refresh" class="button secondary" type="button">↻ Оновити дані</button>
+      </div>
     </header>
     <div class="notice" role="note"><span class="notice-icon">i</span><span><strong>Синтетичний набір даних.</strong> 100 умовних навчальних завдань на конфігурацію. Індекс демонстраційний, а не валідований науковий результат.</span></div>
     <div id="global-error" class="error" role="alert" hidden></div>
