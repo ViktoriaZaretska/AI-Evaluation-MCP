@@ -138,13 +138,30 @@ const translations = {
   "Не вдалося виконати MCP-порівняння.": "MCP comparison failed.",
   "Потрібне підтвердження передавання лише синтетичного запиту до Groq.": "Confirmation is required that only a synthetic query is sent to Groq.",
   "Groq або MCP недоступний. Перевірте локальне середовище.": "Groq or MCP is unavailable. Check the local environment.",
-  "Наприклад, порівняй RAG із BASELINE.": "For example, compare RAG with BASELINE."
+  "Наприклад, порівняй RAG із BASELINE.": "For example, compare RAG with BASELINE.",
+  "Порівняй RAG із BASELINE.": "Compare RAG with BASELINE.",
+  "Розрахуй індекс ефективності KG_LLM.": "Calculate the efficiency index of KG_LLM.",
+  "Покажи показники конфігурації LLM.": "Show the metrics of the LLM configuration.",
+  "Синтетична демонстрація. Ваги та масштаб часу є умовними параметрами; індекс не є валідованою науковою методикою. Не встановлює причинності або статистичної значущості.": "Synthetic demonstration. The weights and time scale are illustrative parameters; the index is not a validated scientific methodology. It does not establish causality or statistical significance.",
+  "Одна умовна сукупність із 100 навчальних завдань; точність та успішність є окремими умовними показниками.": "One illustrative set of 100 educational tasks; accuracy and success rate are separate illustrative metrics.",
+  "Локалізоване відображення JSON. Початкові значення та експорт залишаються незмінними.": "Localized JSON display. The original values and export are unchanged.",
+  "Оригінальний JSON": "Original JSON",
+  "Оригінальна відповідь (мовою джерела)": "Original response (source language)",
+  "Оригінальне повідомлення (мовою джерела)": "Original message (source language)"
 };
 const reverseTranslations = Object.fromEntries(Object.entries(translations).map(([uk,en])=>[en,uk]));
 const languageKey = "ai-evaluation-mcp-language";
 let language = "uk";
 try { if(localStorage.getItem(languageKey)==="en") language="en"; } catch (_) {}
-const t = value => language==="en" ? translations[value] || value : reverseTranslations[value] || value;
+const t = value => {
+  const dictionary = language==="en" ? translations : reverseTranslations;
+  return Object.hasOwn(dictionary,value) ? dictionary[value] : value;
+};
+// Only display known strings in the selected language. Stored requests stay verbatim.
+const displayQuery = query => t(query);
+const jsonDisplay = result => JSON.stringify(result,(key,value) =>
+  language==="en" && typeof value==="string" && ["label","limitation","scope"].includes(key)
+    ? t(value) : value,2);
 const locale = () => language==="en" ? "en-GB" : "uk-UA";
 const seconds = () => language==="en" ? " s" : " с";
 const pp = () => language==="en" ? " pp" : " в. п.";
@@ -304,8 +321,27 @@ function renderTrace(trace,result,context) {
     li.append(node("pre",Array.isArray(data)?data.join("\n"):JSON.stringify(data,null,2)));
     list.append(li);
   });
-  $("raw-result").textContent=JSON.stringify(result,null,2);
-  $("raw-details").hidden=false;
+  const original=JSON.stringify(result,null,2), localized=jsonDisplay(result);
+  $("raw-result").textContent=localized;
+  // Do not imply that translated JSON is the original protocol response.
+  const panel=$("raw-details");
+  let source=$("original-json-details");
+  if(!source){
+    source=node("details");source.id="original-json-details";
+    source.append(node("summary",t("Оригінальний JSON")),node("pre",null,"original-json"));
+    panel.append(source);
+  }
+  let note=$("json-localization-note");
+  if(!note){
+    note=node("p",null,"small muted");note.id="json-localization-note";
+    $("raw-result").before(note);
+  }
+  source.querySelector("summary").textContent=t("Оригінальний JSON");
+  source.querySelector("pre").textContent=original;
+  note.textContent=t("Локалізоване відображення JSON. Початкові значення та експорт залишаються незмінними.");
+  source.hidden=note.hidden=localized===original;
+  if(source.hidden)source.open=false;
+  panel.hidden=false;
 }
 function delta(label,value,help,good){
   const el=node("div",null,"delta");
@@ -360,7 +396,7 @@ function renderHistory(){
   history.forEach((entry)=>{
     const tr=node("tr"), date=new Date(entry.time);
     tr.append(node("td",Number.isNaN(date.valueOf())?"—":date.toLocaleString(locale(),{dateStyle:"short",timeStyle:"short"})),
-      node("td",entry.mode==="groq"?"Groq":t("Прямий MCP")),node("td",entry.query),node("td",toolName(entry)));
+      node("td",entry.mode==="groq"?"Groq":t("Прямий MCP")),node("td",displayQuery(entry.query)),node("td",toolName(entry)));
     const td=node("td"), b=node("button",t("Переглянути"),"history-open");b.type="button";
     b.addEventListener("click",()=>{
       renderTrace(entry.trace,entry.result,entry.mode==="groq"?"Запис із журналу · Groq":"Запис із журналу · Прямий MCP");
@@ -387,13 +423,41 @@ function renderComparison(result){
   lastComparison=result;
   $("comparison").replaceChildren(comparisonPanel(result));
 }
+// English presentation is derived from the stored MCP result, not a new model call.
+function englishResultSummary(r){
+  if(r.candidate && r.reference){
+    const a=r.candidate.metrics,b=r.reference.metrics;
+    return `${shortLabel(a.id)} vs ${shortLabel(b.id)}. Accuracy: ${fmt(a.accuracy_percent)}% vs ${fmt(b.accuracy_percent)}% (${signed(r.accuracy_delta_pp)} pp). Success rate: ${fmt(a.success_percent)}% vs ${fmt(b.success_percent)}% (${signed(r.success_delta_pp)} pp). Response time: ${fmt(a.mean_latency_seconds)} s vs ${fmt(b.mean_latency_seconds)} s. Efficiency index: ${fmt(r.candidate.efficiency_index)} vs ${fmt(r.reference.efficiency_index)} (${signed(r.efficiency_delta)} points).`;
+  }
+  const m=r.metrics || r;
+  const index=typeof r.efficiency_index==="number"?` Efficiency index: ${fmt(r.efficiency_index)} out of 100.`:"";
+  return `${shortLabel(m.id)}. Accuracy: ${fmt(m.accuracy_percent)}%. Success rate: ${fmt(m.success_percent)}%. Average response time: ${fmt(m.mean_latency_seconds)} s.${index}`;
+}
+function sourceDetails(title,text){
+  const details=node("details");
+  details.append(node("summary",title),node("p",text,"answer"));
+  return details;
+}
 function renderChat(question,report){
   lastChat={question,report};
-  const out=$("chat-output");out.replaceChildren(node("p",question,"query"));
+  const out=$("chat-output");
+  out.replaceChildren(node("p",displayQuery(question),"query"));
   if(report.answer){
-    out.append(node("h4",t("Пояснення Groq (звіряйте з MCP)")),node("p",report.answer,"answer"));
+    if(language==="en" && /[\p{Script=Cyrillic}]/u.test(report.answer)){
+      out.append(node("h4","Summary of MCP data (English)"),
+        node("p",englishResultSummary(report.result)),
+        node("p","This summary is calculated locally from the structured result, not a translation of the original response. The data are synthetic.","footnote"),
+        sourceDetails(t("Оригінальна відповідь (мовою джерела)"),report.answer));
+    } else {
+      out.append(node("h4",t("Пояснення Groq (звіряйте з MCP)")),node("p",report.answer,"answer"));
+    }
   } else {
-    out.append(node("p",t("Пояснення недоступне.")+" "+(report.explanation_error||t("Фактичний результат MCP показано нижче.")),"muted"));
+    const detail=report.explanation_error;
+    out.append(node("p",t("Пояснення недоступне.")+" "+(detail?t(detail):t("Фактичний результат MCP показано нижче.")),"muted"));
+    if(language==="en" && detail && /[\p{Script=Cyrillic}]/u.test(t(detail))){
+      out.lastChild.textContent=t("Пояснення недоступне.")+" "+t("Фактичний результат MCP показано нижче.");
+      out.append(sourceDetails(t("Оригінальне повідомлення (мовою джерела)"),detail));
+    }
   }
   out.append(node("h4",t("Фактичні дані MCP")),resultPanel(report.result));
 }
