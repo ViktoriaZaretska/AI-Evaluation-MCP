@@ -144,7 +144,7 @@ const translations = {
   "Покажи показники конфігурації LLM.": "Show the metrics of the LLM configuration.",
   "Синтетична демонстрація. Ваги та масштаб часу є умовними параметрами; індекс не є валідованою науковою методикою. Не встановлює причинності або статистичної значущості.": "Synthetic demonstration. The weights and time scale are illustrative parameters; the index is not a validated scientific methodology. It does not establish causality or statistical significance.",
   "Одна умовна сукупність із 100 навчальних завдань; точність та успішність є окремими умовними показниками.": "One illustrative set of 100 educational tasks; accuracy and success rate are separate illustrative metrics.",
-  "Локалізоване відображення JSON. Початкові значення та експорт залишаються незмінними.": "Localized JSON display. The original values and export are unchanged.",
+  "Локалізоване відображення JSON. Початкові значення та експорт залишаються незмінними.": "Localized JSON display. Switch to UA to inspect the original text. JSON export remains unchanged.",
   "Оригінальний JSON": "Original JSON",
   "Оригінальна відповідь (мовою джерела)": "Original response (source language)",
   "Оригінальне повідомлення (мовою джерела)": "Original message (source language)"
@@ -159,6 +159,23 @@ const t = value => {
 };
 // Only display known strings in the selected language. Stored requests stay verbatim.
 const displayQuery = query => t(query);
+// Localize only the three built-in sample phrases on screen. Keep the selected
+// source text intact, and never replace text the user has edited.
+let displayedSample = null;
+function fillSampleText(sourceText){
+  displayedSample={sourceText,displayText:displayQuery(sourceText)};
+  $("prompt").value=displayedSample.displayText;
+}
+function syncSampleText(){
+  if(displayedSample && $("prompt").value===displayedSample.displayText){
+    fillSampleText(displayedSample.sourceText);
+  }
+}
+function sourceQueryText(){
+  const field=$("prompt").value;
+  return displayedSample && field===displayedSample.displayText
+    ? displayedSample.sourceText : field.trim();
+}
 const jsonDisplay = result => JSON.stringify(result,(key,value) =>
   language==="en" && typeof value==="string" && ["label","limitation","scope"].includes(key)
     ? t(value) : value,2);
@@ -339,8 +356,11 @@ function renderTrace(trace,result,context) {
   source.querySelector("summary").textContent=t("Оригінальний JSON");
   source.querySelector("pre").textContent=original;
   note.textContent=t("Локалізоване відображення JSON. Початкові значення та експорт залишаються незмінними.");
-  source.hidden=note.hidden=localized===original;
-  if(source.hidden)source.open=false;
+  // The English display contains no expandable Ukrainian source text.
+  // The original result is still available in UA mode and the unchanged export.
+  source.hidden=true;
+  source.open=false;
+  note.hidden=localized===original;
   panel.hidden=false;
 }
 function delta(label,value,help,good){
@@ -431,7 +451,13 @@ function englishResultSummary(r){
   }
   const m=r.metrics || r;
   const index=typeof r.efficiency_index==="number"?` Efficiency index: ${fmt(r.efficiency_index)} out of 100.`:"";
-  return `${shortLabel(m.id)}. Accuracy: ${fmt(m.accuracy_percent)}%. Success rate: ${fmt(m.success_percent)}%. Average response time: ${fmt(m.mean_latency_seconds)} s.${index}`;
+  const w=r.weights;
+  const normalized=[r.accuracy_normalized,r.success_normalized,r.speed_normalized];
+  const weightValues=w ? [w.accuracy,w.success,w.speed] : [];
+  const factors=normalized.every(Number.isFinite) && weightValues.length===3 && weightValues.every(Number.isFinite)
+    ? ` The index uses normalized accuracy (${fmt(normalized[0],4)}), success rate (${fmt(normalized[1],4)}) and speed (${fmt(normalized[2],4)}), with weights ${weightValues.map(v=>fmt(v,4)).join(", ")}.`
+    : "";
+  return `${shortLabel(m.id)}. Accuracy: ${fmt(m.accuracy_percent)}%. Success rate: ${fmt(m.success_percent)}%. Average response time: ${fmt(m.mean_latency_seconds)} s.${index}${factors}`;
 }
 function sourceDetails(title,text){
   const details=node("details");
@@ -446,8 +472,7 @@ function renderChat(question,report){
     if(language==="en" && /[\p{Script=Cyrillic}]/u.test(report.answer)){
       out.append(node("h4","Summary of MCP data (English)"),
         node("p",englishResultSummary(report.result)),
-        node("p","This summary is calculated locally from the structured result, not a translation of the original response. The data are synthetic.","footnote"),
-        sourceDetails(t("Оригінальна відповідь (мовою джерела)"),report.answer));
+        node("p","This English summary is calculated locally from the structured result. The data are synthetic. The original response remains available in UA mode and in the unchanged history export.","footnote"));
     } else {
       out.append(node("h4",t("Пояснення Groq (звіряйте з MCP)")),node("p",report.answer,"answer"));
     }
@@ -456,7 +481,7 @@ function renderChat(question,report){
     out.append(node("p",t("Пояснення недоступне.")+" "+(detail?t(detail):t("Фактичний результат MCP показано нижче.")),"muted"));
     if(language==="en" && detail && /[\p{Script=Cyrillic}]/u.test(t(detail))){
       out.lastChild.textContent=t("Пояснення недоступне.")+" "+t("Фактичний результат MCP показано нижче.");
-      out.append(sourceDetails(t("Оригінальне повідомлення (мовою джерела)"),detail));
+      // Preserve the raw message in history, without displaying its source-language text in EN.
     }
   }
   out.append(node("h4",t("Фактичні дані MCP")),resultPanel(report.result));
@@ -508,10 +533,11 @@ $("compare-form").addEventListener("submit",async e=>{
   }catch(err){error("compare-error",err.message);}
   finally{busy($("compare-submit"),false);}
 });
-document.querySelectorAll("[data-prompt]").forEach(el=>el.addEventListener("click",()=>{$("prompt").value=el.dataset.prompt;$("prompt").focus();}));
+document.querySelectorAll("[data-prompt]").forEach(el=>el.addEventListener("click",()=>{fillSampleText(el.dataset.prompt);$("prompt").focus();}));
+$("prompt").addEventListener("input",()=>{displayedSample=null;});
 $("chat-form").addEventListener("submit",async e=>{
   e.preventDefault();error("chat-error","");
-  const question=$("prompt").value.trim();
+  const question=sourceQueryText();
   if(!question){error("chat-error","Введіть запит.");return;}
   if(!$("consent").checked){error("chat-error","Підтвердіть передавання лише синтетичних даних до Groq.");return;}
   lastChat=null;
@@ -559,6 +585,7 @@ function setLanguage(next){
   language=next==="en"?"en":"uk";
   try{localStorage.setItem(languageKey,language);}catch(_){}
   translatePage();
+  syncSampleText();
   renderGroqStatus();
   if(rows.length){renderKpis();renderChart();renderTable();updateTotal();renderScenario();}
   if(lastComparison)renderComparison(lastComparison);
