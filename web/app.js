@@ -445,19 +445,67 @@ function renderComparison(result){
 }
 // English presentation is derived from the stored MCP result, not a new model call.
 function englishResultSummary(r){
+  // A presentation-only report from structured MCP data. No extra service call.
+  const report=document.createDocumentFragment();
+  const n=(value,digits=2)=>Number.isFinite(value)?fmt(value,digits):"—";
+  const pct=value=>Number.isFinite(value)?n(value)+"%":"—";
+  const count=value=>n(value,0);
+  const sec=value=>Number.isFinite(value)?n(value)+" s":"—";
+  const diff=(value,suffix)=>Number.isFinite(value)?signed(value,2)+suffix:"—";
+  const table=(headers,data)=>{
+    const wrap=node("div",null,"table-wrap");
+    const el=node("table"),thead=node("thead"),tbody=node("tbody"),head=node("tr");
+    headers.forEach(value=>{const th=node("th",value);th.scope="col";head.append(th);});
+    thead.append(head);
+    data.forEach(values=>{const tr=node("tr");values.forEach(value=>tr.append(node("td",value)));tbody.append(tr);});
+    el.append(thead,tbody);wrap.append(el);return wrap;
+  };
   if(r.candidate && r.reference){
     const a=r.candidate.metrics,b=r.reference.metrics;
-    return `${shortLabel(a.id)} vs ${shortLabel(b.id)}. Accuracy: ${fmt(a.accuracy_percent)}% vs ${fmt(b.accuracy_percent)}% (${signed(r.accuracy_delta_pp)} pp). Success rate: ${fmt(a.success_percent)}% vs ${fmt(b.success_percent)}% (${signed(r.success_delta_pp)} pp). Response time: ${fmt(a.mean_latency_seconds)} s vs ${fmt(b.mean_latency_seconds)} s. Efficiency index: ${fmt(r.candidate.efficiency_index)} vs ${fmt(r.reference.efficiency_index)} (${signed(r.efficiency_delta)} points).`;
+    const candidate=shortLabel(a.id),reference=shortLabel(b.id);
+    report.append(node("h4",candidate+" vs "+reference),
+      node("p","The table compares the candidate configuration with the reference configuration using the synthetic evaluation data."),
+      table(["Metric",candidate,reference,"Difference"],[
+        ["Accuracy",pct(a.accuracy_percent),pct(b.accuracy_percent),diff(r.accuracy_delta_pp," pp")],
+        ["Success rate",pct(a.success_percent),pct(b.success_percent),diff(r.success_delta_pp," pp")],
+        ["Average response time",sec(a.mean_latency_seconds),sec(b.mean_latency_seconds),diff(r.latency_delta_seconds," s")],
+        ["Efficiency index",n(r.candidate.efficiency_index),n(r.reference.efficiency_index),diff(r.efficiency_delta," points")]
+      ]),
+      node("h4","Interpretation"),
+      node("p",`The difference is calculated as candidate minus reference. Accuracy changed by ${diff(r.accuracy_delta_pp," percentage points")}, and success rate changed by ${diff(r.success_delta_pp," percentage points")}. The response time reduction is ${diff(r.latency_reduction_percent,"%")}; a positive value indicates faster responses. The difference in the illustrative efficiency index is ${diff(r.efficiency_delta," points")}.`));
+  } else {
+    const m=r.metrics || r,label=shortLabel(m.id);
+    const metrics=[
+      ["Sample size",count(m.sample_size)+" tasks"],
+      ["Correct results",count(m.correct)],
+      ["Successful tasks",count(m.successful)],
+      ["Accuracy",pct(m.accuracy_percent)],
+      ["Success rate",pct(m.success_percent)],
+      ["Average response time",sec(m.mean_latency_seconds)]
+    ];
+    if(Number.isFinite(r.efficiency_index))metrics.push(["Efficiency index",n(r.efficiency_index)+" / 100"]);
+    report.append(node("h4",label+" — configuration metrics"),
+      node("p",`The MCP server returned the following metrics for the ${label} configuration.`),
+      table(["Metric","Value"],metrics),
+      node("h4","Interpretation"),
+      node("p",`Of ${count(m.sample_size)} illustrative educational tasks, ${count(m.correct)} were marked correct and ${count(m.successful)} were marked successful. The corresponding accuracy and success rate are ${pct(m.accuracy_percent)} and ${pct(m.success_percent)}. The average response time is ${sec(m.mean_latency_seconds)}. Accuracy and success rate are separate indicators.`));
+    if(Number.isFinite(r.efficiency_index)){
+      const w=r.weights,normalized=[r.accuracy_normalized,r.success_normalized,r.speed_normalized];
+      const weightValues=w?[w.accuracy,w.success,w.speed]:[];
+      report.append(node("h4","Efficiency index calculation"),
+        node("p",`The illustrative efficiency index is ${n(r.efficiency_index)} out of 100.`));
+      if(normalized.every(Number.isFinite)&&weightValues.length===3&&weightValues.every(Number.isFinite)){
+        report.append(table(["Normalized indicator","Value","Weight"],[
+          ["Accuracy",n(normalized[0],4),n(weightValues[0]*100)+"%"],
+          ["Success rate",n(normalized[1],4),n(weightValues[1]*100)+"%"],
+          ["Speed",n(normalized[2],4),n(weightValues[2]*100)+"%"]
+        ]),
+        node("p","The index combines these normalized indicators using the server's existing weights. The result is on a scale from 0 to 100."));
+      }
+    }
   }
-  const m=r.metrics || r;
-  const index=typeof r.efficiency_index==="number"?` Efficiency index: ${fmt(r.efficiency_index)} out of 100.`:"";
-  const w=r.weights;
-  const normalized=[r.accuracy_normalized,r.success_normalized,r.speed_normalized];
-  const weightValues=w ? [w.accuracy,w.success,w.speed] : [];
-  const factors=normalized.every(Number.isFinite) && weightValues.length===3 && weightValues.every(Number.isFinite)
-    ? ` The index uses normalized accuracy (${fmt(normalized[0],4)}), success rate (${fmt(normalized[1],4)}) and speed (${fmt(normalized[2],4)}), with weights ${weightValues.map(v=>fmt(v,4)).join(", ")}.`
-    : "";
-  return `${shortLabel(m.id)}. Accuracy: ${fmt(m.accuracy_percent)}%. Success rate: ${fmt(m.success_percent)}%. Average response time: ${fmt(m.mean_latency_seconds)} s.${index}${factors}`;
+  report.append(node("p","The dataset and weights are illustrative. These results do not establish real-world effectiveness, causality or statistical significance.","footnote"));
+  return report;
 }
 function sourceDetails(title,text){
   const details=node("details");
@@ -470,9 +518,9 @@ function renderChat(question,report){
   out.replaceChildren(node("p",displayQuery(question),"query"));
   if(report.answer){
     if(language==="en" && /[\p{Script=Cyrillic}]/u.test(report.answer)){
-      out.append(node("h4","Summary of MCP data (English)"),
-        node("p",englishResultSummary(report.result)),
-        node("p","This English summary is calculated locally from the structured result. The data are synthetic. The original response remains available in UA mode and in the unchanged history export.","footnote"));
+      out.append(node("h4","Detailed MCP report (English)"),
+        englishResultSummary(report.result),
+        node("p","This report is generated locally from the actual MCP data. The original response remains available in UA mode and in the unchanged history export.","footnote"));
     } else {
       out.append(node("h4",t("Пояснення Groq (звіряйте з MCP)")),node("p",report.answer,"answer"));
     }
